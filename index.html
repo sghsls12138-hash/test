@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>消息存档网页</title>
+<style>
+body { margin:0; font-family:Arial,sans-serif; background:#f0f2f5; }
+.container { width:400px; margin:20px auto; background:#fff; border-radius:10px; overflow:hidden; box-shadow:0 0 10px rgba(0,0,0,0.1); }
+.member-list, .date-list { list-style:none; padding:0; margin:0; }
+.member-list li, .date-list li { padding:12px 20px; border-bottom:1px solid #eee; cursor:pointer; }
+.member-list li:hover, .date-list li:hover { background:#f5f5f5; }
+.chat-container { padding:10px; max-height:500px; overflow-y:auto; background:#e5ddd5; }
+@keyframes fadeInUp {0%{opacity:0; transform:translateY(10px);}100%{opacity:1; transform:translateY(0);}}
+.message { display:flex; margin:5px 0; align-items:flex-end; opacity:0; animation:fadeInUp 0.3s forwards; position:relative;}
+.message.left { justify-content:flex-start; }
+.message.right { justify-content:flex-end; }
+.bubble { max-width:70%; padding:10px 15px; border-radius:15px; word-wrap:break-word; box-shadow:0 1px 1px rgba(0,0,0,0.1); position:relative; }
+.message.left .bubble { border-radius:15px 15px 15px 0; }
+.message.right .bubble { border-radius:15px 15px 0 15px; }
+.bubble.Alice { background:#dcf8c6; }
+.bubble.Bob { background:#fff; }
+.bubble.Charlie { background:#ffe4b5; }
+.avatar { width:35px; height:35px; border-radius:50%; color:#fff; display:flex; justify-content:center; align-items:center; font-weight:bold; margin:0 8px; }
+.time { font-size:12px; color:#666; margin-top:3px; }
+.back-btn, #exportBtn { display:inline-block; padding:8px 12px; margin:10px 5px; background:#4caf50; color:#fff; border-radius:5px; cursor:pointer; }
+#exportBtn { background:#ff9800; }
+.back-btn:hover { background:#45a049; }
+#exportBtn:hover { background:#e68a00; }
+.date-group { border-bottom:1px solid #eee; }
+.date-title { padding:12px 20px; cursor:pointer; background:#f9f9f9; }
+.date-title:hover { background:#f0f0f0; }
+.date-messages { display:none; padding:0 10px 10px 10px; }
+#importBtn, #searchInput { display:block; width:calc(100% - 20px); margin:10px auto; padding:10px; font-size:14px; border-radius:5px; border:1px solid #ccc; }
+#importBtn { background:#2196f3; color:#fff; border:none; cursor:pointer; }
+#importBtn:hover { background:#1976d2; }
+.highlight { background:yellow; }
+.copy-btn { position:absolute; top:0; right:0; font-size:12px; padding:2px 5px; cursor:pointer; color:#555; }
+.copy-btn:hover { color:#000; }
+.copied-tip { position:absolute; top:-18px; right:0; font-size:12px; color:green; display:none; }
+</style>
+</head>
+<body>
+
+<div class="container" id="app">
+  <button id="importBtn">导入 JSON 文件</button>
+  <input type="text" id="searchInput" placeholder="搜索消息..." style="display:none;">
+  <ul class="member-list" id="memberList"></ul>
+  <div class="date-list" id="dateList" style="display:none;"></div>
+  <div class="chat-container" id="chatContainer" style="display:none;"></div>
+</div>
+
+<script>
+let data = {}; 
+let currentMember = '';
+
+const memberList = document.getElementById('memberList');
+const dateList = document.getElementById('dateList');
+const chatContainer = document.getElementById('chatContainer');
+const importBtn = document.getElementById('importBtn');
+const searchInput = document.getElementById('searchInput');
+
+// 创建导出按钮
+const exportBtn = document.createElement('button');
+exportBtn.id='exportBtn';
+exportBtn.textContent='导出当前成员消息';
+exportBtn.style.display='none';
+document.getElementById('app').insertBefore(exportBtn, dateList);
+
+// 导入 JSON
+importBtn.addEventListener('click', () => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json';
+  input.onchange = e => {
+    const file = e.target.files[0];
+    const reader = new FileReader();
+    reader.onload = event => {
+      try {
+        data = JSON.parse(event.target.result);
+        initMembers();
+        alert('JSON 导入成功！');
+      } catch(err) { alert('JSON 格式错误'); }
+    };
+    reader.readAsText(file, 'UTF-8');
+  };
+  input.click();
+});
+
+// 初始化成员列表
+function initMembers() {
+  memberList.innerHTML = '';
+  memberList.style.display='block';
+  dateList.style.display='none';
+  chatContainer.style.display='none';
+  searchInput.style.display='none';
+  exportBtn.style.display='none';
+  for (let member in data) {
+    const li = document.createElement('li');
+    li.textContent = member;
+    li.addEventListener('click', () => showDates(member));
+    memberList.appendChild(li);
+  }
+}
+
+// 显示日期列表
+function showDates(member) {
+  currentMember = member;
+  memberList.style.display='none';
+  chatContainer.style.display='none';
+  dateList.style.display='block';
+  searchInput.style.display='block';
+  exportBtn.style.display='inline-block';
+  searchInput.value='';
+  dateList.innerHTML='';
+
+  const backBtn = document.createElement('div');
+  backBtn.className='back-btn';
+  backBtn.textContent='返回成员列表';
+  backBtn.onclick=()=>initMembers();
+  dateList.appendChild(backBtn);
+
+  renderDates(member);
+}
+
+// 渲染日期列表
+function renderDates(member, keyword='') {
+  const dates = Object.keys(data[member]).sort().reverse();
+  dates.forEach(date => {
+    const msgs = data[member][date];
+    const filtered = keyword ? msgs.filter(m=>m.text.includes(keyword)) : msgs;
+    if(filtered.length===0) return;
+
+    const group = document.createElement('div');
+    group.className='date-group';
+
+    const title = document.createElement('div');
+    title.className='date-title';
+    title.textContent=date;
+    group.appendChild(title);
+
+    const msgContainer = document.createElement('div');
+    msgContainer.className='date-messages';
+    msgContainer.style.display='none';
+
+    filtered.forEach(msg=>{
+      const msgDiv=document.createElement('div');
+      msgDiv.className='message '+(msg.sender===member?'right':'left');
+
+      const text = keyword ? msg.text.replaceAll(keyword, `<span class="highlight">${keyword}</span>`) : msg.text;
+      msgDiv.innerHTML=`<div class="avatar">${msg.sender.charAt(0)}</div>
+                        <div style="position:relative;">
+                          <div class="bubble ${msg.sender}">${text}</div>
+                          <div class="time">${msg.time}</div>
+                          <div class="copy-btn">复制</div>
+                          <div class="copied-tip">已复制</div>
+                        </div>`;
+      // 复制按钮
+      msgDiv.querySelector('.copy-btn').addEventListener('click',()=>{
+        const toCopy = `${msg.sender} (${msg.time}): ${msg.text}`;
+        navigator.clipboard.writeText(toCopy).then(()=>{
+          const tip = msgDiv.querySelector('.copied-tip');
+          tip.style.display='block';
+          setTimeout(()=>tip.style.display='none',1000);
+        });
+      });
+      msgContainer.appendChild(msgDiv);
+    });
+
+    group.appendChild(msgContainer);
+    dateList.appendChild(group);
+
+    title.addEventListener('click',()=>{msgContainer.style.display=msgContainer.style.display==='none'?'block':'none';});
+  });
+}
+
+// 搜索功能
+searchInput.addEventListener('input', e=>{
+  const keyword = e.target.value.trim();
+  dateList.innerHTML='';
+  const backBtn = document.createElement('div');
+  backBtn.className='back-btn';
+  backBtn.textContent='返回成员列表';
+  backBtn.onclick=()=>initMembers();
+  dateList.appendChild(backBtn);
+  renderDates(currentMember, keyword);
+});
+
+// 导出按钮功能
+exportBtn.addEventListener('click',()=>{
+  const allMsgs = {};
+  for(const date in data[currentMember]){
+    allMsgs[date] = data[currentMember][date];
+  }
+  const jsonStr = JSON.stringify(allMsgs, null, 2);
+  const blob = new Blob([jsonStr], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${currentMember}_messages.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+</script>
+
+</body>
+</html>
